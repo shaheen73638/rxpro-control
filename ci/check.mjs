@@ -41,9 +41,13 @@ await sleep(20000)   // a phone that has just started is still busy
 sh('logcat -c')
 sh(`am start -W -n ${PKG}/.MainActivity`)
 let p = await page()
-await p.route('https://fkhhoskbxjbxktcoelvs.supabase.co/**', (r) => {
+await p.route('https://fkhhoskbxjbxktcoelvs.supabase.co/**', async (r) => {
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }
-  return r.request().method() === 'OPTIONS' ? r.fulfill({ status: 200, headers: cors }) : r.fulfill({ status: 200, headers: cors, json: answer[r.request().url().split('/').pop()](r.request().postDataJSON() ?? undefined) })
+  if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: cors })
+  const name = r.request().url().split('/').pop()
+  let body = r.request().postDataJSON() ?? undefined
+  if (!body && name === 'rxpro_owner_do') { const w = await p.evaluate(() => JSON.parse(localStorage.getItem('rxpro-shop-outbox'))[0]); body = { p_id: w.id, p_action: w.action, p_args: w.args } }
+  return r.fulfill({ status: 200, headers: cors, json: answer[name](body) })
 })
 const btn = (name) => p.getByRole('button', { name })
 const tab = (name) => p.locator('nav').getByRole('button', { name }).click()
@@ -63,7 +67,8 @@ await step('bill', async () => {
 })
 await step('camera', async () => {
   await btn('Scan').click(); await sleep(3000); await shot('camera-permission')
-  await device.tap({ res: /com.android.permissioncontroller:id\/permission_allow_(foreground_only_)?button/ })
+  const box = sh('uiautomator dump /sdcard/u.xml >/dev/null; cat /sdcard/u.xml').match(/permission_allow_(?:foreground_only_)?button"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)
+  sh(`input tap ${(+box[1] + +box[3]) / 2 | 0} ${(+box[2] + +box[4]) / 2 | 0}`)
   await p.waitForFunction(() => document.querySelector('video')?.videoWidth > 0); await shot('camera'); check(true, 'camera picture')
   sh('input keyevent 4'); await sleep(1500); check(await p.locator('video').count() === 0, 'Back closes the camera')
 })
