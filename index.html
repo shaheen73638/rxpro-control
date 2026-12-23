@@ -39,6 +39,7 @@ li:first-child{border-top:0}
 .meta a{color:var(--green)}
 .tag{font-size:13px;font-weight:600;border-radius:5px;padding:1px 7px;background:#fbe4e2;color:var(--red)}
 .tag.fee{background:#e0f1ea;color:var(--green)}.tag.late{background:#fff0d2;color:var(--amber)}
+.meta p{margin:6px 0}summary{cursor:pointer;padding:6px 0}
 .msg{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
 .none{padding:22px 16px;color:var(--soft);background:#fff;border:1px solid var(--line);border-radius:10px}
 #note{position:fixed;inset:auto 16px 16px;max-width:460px;margin:auto;background:var(--ink);color:#fff;padding:12px 16px;border-radius:8px}
@@ -70,7 +71,8 @@ footer{margin:32px 0 60px;color:var(--soft);font-size:14px}
       <textarea id="body" maxlength="1000" required aria-label="Message" placeholder="Misaal: Aaj se halki si saalana fee hai. Is number par JazzCash karein: 03xx-xxxxxxx"></textarea>
       <button class="main">Sab ko bhejein</button>
     </form>
-    <div id="msgBox"><h2>Jo message abhi nazar aa rahe hain</h2><ul id="msgs"></ul></div>
+    <div id="msgBox"><h2>Jo message abhi nazar aa rahe hain</h2><ul id="msgs"></ul>
+      <p class="meta">"Theek hai" ka nishan sirf un dukanon se aayega jahan RxPro 1.5.3 ke baad wala version laga ho. Baqi dukanon par sirf "Pohanch gaya" nazar aayega.</p></div>
 
     <h2>Dukaanein</h2>
     <input id="q" type="search" aria-label="Dukaan talash karein" placeholder="Naam, number ya Computer ID">
@@ -173,6 +175,24 @@ const wa = (p) => { const n = p.replace(/\D/g, ''); return n.startsWith('0') ? '
 
 const TABS = { all: ['Sab', (c) => c.status !== 'deleted'], active: ['Chal rahi hain', (c) => c.status === 'active'], blocked: ['Blocked', (c) => c.status === 'blocked'], deleted: ['Deleted', (c) => c.status === 'deleted'] }
 
+// "Pohanch gaya" is what is certain: software up to 1.5.3 does not tell the server that the button was pressed
+function reached(m) {
+  const time = (t) => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true })
+  const got = new Map((m.receipts ?? []).map((r) => [r.machine_id, r]))
+  const shops = data.customers.filter((c) => (m.machine_id ? c.machine_id === m.machine_id : c.status !== 'deleted'))
+  const tag = (c) => {
+    const r = got.get(c.machine_id)
+    return el('span', { className: 'tag ' + (r ? 'fee' : 'late'), textContent: r?.read_at ? `\u2713 Theek hai dabaya, ${time(r.read_at)}` : r ? 'Pohanch gaya' : 'Abhi nahi pohancha' })
+  }
+  if (m.machine_id) return el('p', { className: 'meta' }, ...shops.map(tag))
+  const read = shops.filter((c) => got.get(c.machine_id)?.read_at).length
+  const box = el('details', { className: 'meta', open: opened.has(m.id), ontoggle: () => opened[box.open ? 'add' : 'delete'](m.id) },
+    el('summary', { textContent: `${shops.length} mein se ${shops.filter((c) => got.has(c.machine_id)).length} dukanon tak pohancha, ${read} ne Theek hai dabaya` }),
+    ...shops.map((c) => el('p', {}, c.shop_name + ' ', tag(c))))
+  return box
+}
+const opened = new Set()   // redrawing must not close a list being read
+
 function draw() {
   const all = data.customers, week = all.filter((c) => c.status === 'active' && c.last_seen && Date.now() - new Date(c.last_seen) < 7 * day).length
   $('count').textContent = week === 1 ? '1 dukaan software chala rahi hai' : `${week} dukaanein software chala rahi hain`
@@ -190,7 +210,7 @@ function draw() {
   $('msgs').replaceChildren(...data.messages.map((m) => {
     const to = m.machine_id && all.find((c) => c.machine_id === m.machine_id)
     const b = el('button', { textContent: 'Hata dein', onclick: () => run(b, async () => { await admin('remove_message', { p_id: m.id }); await load() }, 'Message hata diya.') })
-    return el('li', {}, el('p', { className: 'msg', dir: 'auto', textContent: m.body }), el('p', { className: 'meta', textContent: `${to ? 'Sirf ' + to.shop_name : 'Sab ko'}, ${nice(m.created_at)}` }), b)
+    return el('li', {}, el('p', { className: 'msg', dir: 'auto', textContent: m.body }), el('p', { className: 'meta', textContent: `${to ? 'Sirf ' + to.shop_name : 'Sab ko'}, ${nice(m.created_at)}` }), reached(m), b)
   }))
 }
 
