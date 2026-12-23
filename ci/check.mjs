@@ -24,7 +24,7 @@ let rev = 1, seen = 0; const work = []   // seen: WebView 83 hides the request b
 const answer = {
   rxpro_owner_login: () => ({ token: 't'.repeat(64) }), rxpro_owner_logout: () => ({}), rxpro_owner_cancel: () => true,
   rxpro_owner_do: (a = { p_id: 'x', p_action: 'sale', p_args: {} }) => { work.push({ id: a.p_id, action: a.p_action, args: a.p_args, status: 'done', result: { success: true, billNumber: 'RX-TEST-1' }, created_at: new Date().toISOString(), rev: ++rev }); return {} },
-  rxpro_owner_data: (a = { p_rev: seen++ }) => ({ rev, now: new Date().toISOString(), last_sync: new Date().toISOString(), items: a.p_rev < 1 ? data.items : [], summary: a.p_rev < 1 ? data.summary : null, commands: work.filter((w) => w.rev > a.p_rev) })
+  rxpro_owner_data: (a = { p_rev: seen }) => (seen = rev, { rev, now: new Date().toISOString(), last_sync: new Date().toISOString(), items: a.p_rev < 1 ? data.items : [], summary: a.p_rev < 1 ? data.summary : null, commands: work.filter((w) => w.rev > a.p_rev) })
 }
 const [device] = await _android.devices()
 device.setDefaultTimeout(60000)
@@ -36,7 +36,7 @@ async function page() {
   return p
 }
 adb('install', '-r', 'ci/app.apk')
-sh('settings put global window_animation_scale 0; settings put global transition_animation_scale 0')
+sh('settings put global hide_error_dialogs 1; settings put global window_animation_scale 0; settings put global transition_animation_scale 0')
 await sleep(20000)   // a phone that has just started is still busy
 sh('logcat -c')
 sh(`am start -W -n ${PKG}/.MainActivity`)
