@@ -1,6 +1,6 @@
 name: Android app test
 on: { push: { branches: [claude/android-app-test] } }
-permissions: { contents: read }
+permissions: { contents: write }
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -21,5 +21,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back virtualscene
           script: node ci/check.mjs
       - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: "shots-${{ matrix.api }}", path: ci/shots }
+        run: |
+          git config user.name ci; git config user.email ci@localhost
+          git checkout --orphan shots-tmp; git rm -rfq --cached .; git add -f ci/shots; git commit -qm shots
+          git push -f origin HEAD:refs/heads/claude/android-app-test-shots-${{ matrix.api }}

@@ -20,7 +20,7 @@ const data = {
   items: [med(1, 'Panadol 500mg', 350), med(2, 'Brufen 400mg', 480), med(3, 'Flagyl 400mg', 320), { k: 'c1', id: 1, name: 'Ahmed Raza', phone: '0300-0000001', current_balance: 40000, credit_limit: 0 }],
   summary: { shop: { name: 'Al-Shifa Medical Store', phone: '0300-0000000' }, tax_rate: 0, loose: { round: 1, extra: 0 }, blocked: false, date: today, periods: { today: P, yesterday: P, week: P, month: P, last_month: P }, by_day: [{ date: today, total: 1846000 }], bills: [], expired: { count: 0, list: [] }, expiring: { count: 0, list: [] }, users: [] }
 }
-let rev = 1; const work = []
+let rev = 1, seen = 0; const work = []   // seen: WebView 83 hides the request body from the test
 const answer = {
   rxpro_owner_login: () => ({ token: 't'.repeat(64) }), rxpro_owner_logout: () => ({}), rxpro_owner_cancel: () => true,
   rxpro_owner_do: (a) => { work.push({ id: a.p_id, action: a.p_action, args: a.p_args, status: 'done', result: { success: true, billNumber: 'RX-TEST-1' }, created_at: new Date().toISOString(), rev: ++rev }); return {} },
@@ -36,16 +36,20 @@ async function page() {
   return p
 }
 adb('install', '-r', 'ci/app.apk')
+sh('settings put global window_animation_scale 0; settings put global transition_animation_scale 0')
+await sleep(20000)   // a phone that has just started is still busy
+sh('logcat -c')
 sh(`am start -W -n ${PKG}/.MainActivity`)
 let p = await page()
 await p.route('https://fkhhoskbxjbxktcoelvs.supabase.co/**', (r) => {
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }
-  return r.request().method() === 'OPTIONS' ? r.fulfill({ status: 200, headers: cors }) : r.fulfill({ status: 200, headers: cors, json: answer[r.request().url().split('/').pop()](r.request().postDataJSON()) })
+  return r.request().method() === 'OPTIONS' ? r.fulfill({ status: 200, headers: cors }) : r.fulfill({ status: 200, headers: cors, json: answer[r.request().url().split('/').pop()](r.request().postDataJSON() ?? { p_rev: seen++ }) })
 })
 const btn = (name) => p.getByRole('button', { name })
 const tab = (name) => p.locator('nav').getByRole('button', { name }).click()
 console.log(await p.evaluate(() => navigator.userAgent))
 await shot('login')
+if (/Chrome\/83/.test(await p.evaluate(() => navigator.userAgent))) globalThis.old = true
 await step('login', async () => {
   await p.getByLabel('Shop ID').fill('1234567'); await p.getByLabel('Online password').fill('something'); await btn('Dukaan kholein').click()
   await p.getByText('14 din ki sale').waitFor(); await shot('hisaab'); check(true, 'login and figures')
@@ -58,7 +62,7 @@ await step('bill', async () => {
   await btn('Bill banayein').click(); await btn('Naqad bill').click(); await p.getByText('Bill ban gaya: RX-TEST-1').waitFor(); check(true, 'bill made'); await shot('bill-done')
 })
 await step('whatsapp', async () => {
-  await p.getByRole('link', { name: 'Bill WhatsApp karein' }).first().click(); await sleep(5000)
+  p.getByRole('link', { name: 'Bill WhatsApp karein' }).first().evaluate((a) => { setTimeout(() => a.click()) }).catch(() => {}); await sleep(6000)
   const acts = sh('dumpsys activity activities')
   check(/dat=https:\/\/wa\.me/.test(acts), 'WhatsApp link leaves the app'); await shot('whatsapp')
   check(await p.evaluate(() => location.hostname) === 'localhost', 'the app itself stays where it was')
@@ -89,5 +93,7 @@ await step('lock', async () => {
   sh('input text 1111'); sh('input keyevent 66'); await p.getByText('14 din ki sale').waitFor(); check(true, 'PIN opens it'); await shot('unlocked')
 })
 check(errors.length === 0, `page errors: ${errors.join('; ') || 'none'}`)
+console.log(sh('logcat -d -b crash | tail -30').replace(/^/gm, 'CRASHLOG '))
+console.log(sh('logcat -d | grep -E "ActivityManager|ActivityTaskManager" | grep rxpro | tail -25').replace(/^/gm, 'AMLOG '))
 await device.close()
 process.exit(failed ? 1 : 0)
