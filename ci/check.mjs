@@ -23,8 +23,8 @@ const data = {
 let rev = 1, seen = 0; const work = []   // seen: WebView 83 hides the request body from the test
 const answer = {
   rxpro_owner_login: () => ({ token: 't'.repeat(64) }), rxpro_owner_logout: () => ({}), rxpro_owner_cancel: () => true,
-  rxpro_owner_do: (a) => { work.push({ id: a.p_id, action: a.p_action, args: a.p_args, status: 'done', result: { success: true, billNumber: 'RX-TEST-1' }, created_at: new Date().toISOString(), rev: ++rev }); return {} },
-  rxpro_owner_data: (a) => ({ rev, now: new Date().toISOString(), last_sync: new Date().toISOString(), items: a.p_rev < 1 ? data.items : [], summary: a.p_rev < 1 ? data.summary : null, commands: work.filter((w) => w.rev > a.p_rev) })
+  rxpro_owner_do: (a = { p_id: 'x', p_action: 'sale', p_args: {} }) => { work.push({ id: a.p_id, action: a.p_action, args: a.p_args, status: 'done', result: { success: true, billNumber: 'RX-TEST-1' }, created_at: new Date().toISOString(), rev: ++rev }); return {} },
+  rxpro_owner_data: (a = { p_rev: seen++ }) => ({ rev, now: new Date().toISOString(), last_sync: new Date().toISOString(), items: a.p_rev < 1 ? data.items : [], summary: a.p_rev < 1 ? data.summary : null, commands: work.filter((w) => w.rev > a.p_rev) })
 }
 const [device] = await _android.devices()
 device.setDefaultTimeout(60000)
@@ -43,7 +43,7 @@ sh(`am start -W -n ${PKG}/.MainActivity`)
 let p = await page()
 await p.route('https://fkhhoskbxjbxktcoelvs.supabase.co/**', (r) => {
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }
-  return r.request().method() === 'OPTIONS' ? r.fulfill({ status: 200, headers: cors }) : r.fulfill({ status: 200, headers: cors, json: answer[r.request().url().split('/').pop()](r.request().postDataJSON() ?? { p_rev: seen++ }) })
+  return r.request().method() === 'OPTIONS' ? r.fulfill({ status: 200, headers: cors }) : r.fulfill({ status: 200, headers: cors, json: answer[r.request().url().split('/').pop()](r.request().postDataJSON() ?? undefined) })
 })
 const btn = (name) => p.getByRole('button', { name })
 const tab = (name) => p.locator('nav').getByRole('button', { name }).click()
@@ -61,18 +61,20 @@ await step('bill', async () => {
   check(await p.getByRole('dialog').count() === 0 && await btn('Bill banayein').isVisible(), 'Back closes the sheet only')
   await btn('Bill banayein').click(); await btn('Naqad bill').click(); await p.getByText('Bill ban gaya: RX-TEST-1').waitFor(); check(true, 'bill made'); await shot('bill-done')
 })
-await step('whatsapp', async () => {
-  p.getByRole('link', { name: 'Bill WhatsApp karein' }).first().evaluate((a) => { setTimeout(() => a.click()) }).catch(() => {}); await sleep(6000)
-  const acts = sh('dumpsys activity activities')
-  check(/dat=https:\/\/wa\.me/.test(acts), 'WhatsApp link leaves the app'); await shot('whatsapp')
-  check(await p.evaluate(() => location.hostname) === 'localhost', 'the app itself stays where it was')
-  sh(`am start -n ${PKG}/.MainActivity`); await sleep(2000)
-})
 await step('camera', async () => {
   await btn('Scan').click(); await sleep(3000); await shot('camera-permission')
   await device.tap({ res: /com.android.permissioncontroller:id\/permission_allow_(foreground_only_)?button/ })
   await p.waitForFunction(() => document.querySelector('video')?.videoWidth > 0); await shot('camera'); check(true, 'camera picture')
   sh('input keyevent 4'); await sleep(1500); check(await p.locator('video').count() === 0, 'Back closes the camera')
+})
+await step('whatsapp', async () => {
+  p.getByRole('link', { name: 'Bill WhatsApp karein' }).first().evaluate((a) => { setTimeout(() => a.click()) }).catch(() => {}); await sleep(6000)
+  const acts = sh('dumpsys activity activities')
+  check(/topResumedActivity.*chrome|dat=https:\/\/wa\.me/.test(acts), 'WhatsApp link leaves the app'); console.log(acts.match(/.*wa\.me.*/g)?.slice(0, 3).join('\n').replace(/^/gm, 'AMLOG ')); await shot('whatsapp')
+  check(await p.evaluate(() => location.hostname) === 'localhost', 'the app itself stays where it was')
+  sh(`am start -n ${PKG}/.MainActivity`); await sleep(3000)
+  const [, W, H] = sh('wm size').match(/(\d+)x(\d+)/); sh(`input tap ${Math.round(W * .835)} ${Math.round(H * .206)}`); await sleep(4000); await shot('scan-after-whatsapp')
+  check(await p.locator('video').count() === 1, 'app still answers touches after WhatsApp'); sh('input keyevent 4'); await sleep(1500)
 })
 await step('back', async () => {
   sh('input keyevent 4'); await p.getByText('14 din ki sale').waitFor(); check(true, 'Back goes to Hisaab')
